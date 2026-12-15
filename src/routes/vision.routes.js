@@ -10,7 +10,7 @@ const upload = multer({
 });
 
 const CLAUDE_API = "https://api.anthropic.com/v1/messages";
-const CLAUDE_MODEL = "claude-sonnet-4-5-20250929";
+const CLAUDE_MODEL = "claude-sonnet-5-5";
 const DEBUG_ENDPOINTS_ENABLED = process.env.NODE_ENV !== "production";
 
 const SYSTEM_PROMPT = `Sos un tasador especializado en coleccionables de cultura pop. Analizás fotos para publicar en Mercado Libre Argentina.
