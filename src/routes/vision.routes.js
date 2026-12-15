@@ -329,7 +329,7 @@ export const analyzeImageWithVision = async (imageBuffer, mimeType) => {
     throw new Error(`Claude API: ${data.error?.message || "error desconocido"}`);
   }
 
-  const responseText = data.content?.[0]?.text || "";
+  const responseText = (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('') || "";
   console.log("[analyzeImageWithVision] Respuesta raw (preview):", responseText.substring(0, 200));
 
   const cleanText = responseText.replace(/```json|```/g, "").trim();
@@ -338,7 +338,7 @@ try {
   console.log("[Vision output]", JSON.stringify(parsed));
   return parsed;
 } catch (parseErr) {
-  throw new Error(`Claude devolvió formato inválido: ${responseText.substring(0, 200)}`);
+  throw new Error(`Claude devolvió formato inválido: [stop=${data.stop_reason} bloques=${(data.content || []).map(b => b.type).join(',')}] ${responseText.substring(0, 200)}`);
 }
 };
 
