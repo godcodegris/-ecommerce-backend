@@ -801,6 +801,9 @@ export const publishProductAsFreeListing = async (
   // Si Vision no detectó franchise, mandamos "Otra" para no bloquear publicación.
   addIfMissing({ id: "COLLECTION", value_name: "Otra" });
 
+  // Fallback SCALE: obligatorio en MLA458706 (Cascos a Escala). En otras categorias ML lo descarta con warning.
+  addIfMissing({ id: 'SCALE', value_name: 'N/A' });
+
   // Obligatorios con value_id conocidos (de debug)
   addIfMissing({ id: "EMPTY_GTIN_REASON", value_id: "17055160" });  // "El producto no tiene código registrado"
   addIfMissing({ id: "VALUE_ADDED_TAX", value_id: "48405909" });     // "21 %"
