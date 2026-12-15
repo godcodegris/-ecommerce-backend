@@ -882,7 +882,7 @@ export const publishProductAsFreeListing = async (
   const currentBrand = currentBrandAttr?.value_name;
   const isMLA3422 = categoryId === "MLA3422";
 
-  if (has7810 && isMLA3422 && currentBrand && currentBrand !== "Genérica") {
+  if (has7810 && currentBrand && currentBrand !== "Genérica") {
     console.warn(`[publishAsFreeListing] ⚠️ 1er intento rechazado por 7810. Reintentando sin BRAND real (era "${currentBrand}")...`);
 
     // Reemplazar BRAND por "Genérica" y sacar MANUFACTURER si está
