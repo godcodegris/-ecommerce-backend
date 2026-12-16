@@ -245,7 +245,7 @@ const visionResult = await analyzeImageWithVision(
         visionResult
       );
  
-      const motivoFallback =
+      const motivoFallback = (freeListingResponse.brand_to_fix ? `CORREGIR MARCA -> ${freeListingResponse.brand_to_fix} | ` : ``) + (freeListingResponse.brand_to_fix ? `CORREGIR MARCA -> ${freeListingResponse.brand_to_fix} | ` : ``) +
         `Publicación libre (sin catálogo ML). Vision conf: ${visionResult.type_confidence}%. ` +
         `Revisar atributos en ML web.`;
  
