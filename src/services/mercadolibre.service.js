@@ -972,6 +972,7 @@ export const publishProductAsFreeListing = async (
   return {
     ...data,
     publication_type: "free_listing",
+    brand_to_fix: (has7810 && currentBrand && item.attributes.some(a => a.id === 'BRAND' && a.value_name !== currentBrand)) ? currentBrand : null,
     category_id: categoryId,
   };
 };
