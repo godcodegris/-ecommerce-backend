@@ -2163,7 +2163,6 @@ const resolveDecorMaterial = (visionResult) => {
  * VALUE_ADDED_TAX, IMPORT_DUTY.
  */
 
-/**
 
 const buildCollectibleDecorAttributes = (visionResult) => {
   const cd = visionResult?.collectible_decor || {};
