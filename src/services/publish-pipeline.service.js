@@ -18,6 +18,8 @@ import * as mlService from "./mercadolibre.service.js";
 import pool from "../db.js";
 import { analyzeImageWithVision } from "../routes/vision.routes.js";
 import sharp from "sharp";
+import { SIMPLE_TYPE_NAMES } from "../config/simple-types.js";
+import { publishSimpleItemAsFreeListing } from "./simple-publish.service.js";
 // ^ Si tu analyzeImageWithVision vive en otro path, ajustá el import.
 //   En tu vision.routes.js actual está como función local; al extraerla acá
 //   conviene moverla a un service compartido. Si todavía vive en vision.routes.js,
@@ -30,6 +32,7 @@ const SUPPORTED_FOR_PUBLISHING = [
   "trading_cards",
   "die_cast_vehicle",
   "collectible_decor",
+  ...SIMPLE_TYPE_NAMES,
 ];
  
 const PUBLISH_FN_BY_TYPE = {
@@ -38,6 +41,7 @@ const PUBLISH_FN_BY_TYPE = {
   die_cast_vehicle: mlService.publishDieCastAsFreeListing,
   collectible_decor: mlService.publishCollectibleDecorAsFreeListing,
   action_figure: mlService.publishProductAsFreeListing,
+  ...Object.fromEntries(SIMPLE_TYPE_NAMES.map((t) => [t, publishSimpleItemAsFreeListing])),
 };
  
 // Redimensiona y comprime una imagen antes de mandarla a Vision.

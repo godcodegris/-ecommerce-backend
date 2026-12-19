@@ -114,7 +114,7 @@ export const refreshToken = async () => {
   }
 };
 
-const getValidToken = async () => {
+export const getValidToken = async () => {
   const now = Date.now();
   const elapsed = (now - tokens.created_at) / 1000;
   if (elapsed > tokens.expires_in - 60) {

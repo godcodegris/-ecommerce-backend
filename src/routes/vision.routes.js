@@ -1,5 +1,6 @@
 import express from "express";
 import multer from "multer";
+import { SIMPLE_PROMPT } from "../config/simple-types.js";
 
 
 const router = express.Router();
@@ -43,12 +44,15 @@ Elegí EXACTAMENTE UNO:
 
 - "collectible_decor": items coleccionables que NO encajan en los 4 anteriores Y que NO representan un personaje/franquicia identificable. Estatuas de animales genéricos, abstractos, motivos religiosos o étnicos, bustos genéricos, jarrones decorativos. NO es el bucket por defecto.
 
+${SIMPLE_PROMPT.clasificacion}
+
 - "unknown": SOLO si la foto es inutilizable (borrosa, oscura, sobreexpuesta, captura sin producto). Si dudás entre dos tipos pero ves el producto, elegí el más probable.
 
 REGLA DE PRIORIDAD ÚNICA:
 Si reconocés un PERSONAJE o FRANQUICIA identificable → "action_figure", sin importar el material (bronce, mármol, resina, metal son todos action_figure si hay personaje). La franquicia gana al material y al formato.
 
 Excepciones a esa regla:
+${SIMPLE_PROMPT.prioridad}
 - Si es un libro/revista grapado o TPB con páginas → "comic" (aunque el personaje esté en la portada).
 - Si es UNA carta rectangular de Magic/Pokémon/Yu-Gi-Oh → "trading_cards".
 - Si es un vehículo a escala (con o sin mini-figura del piloto) → "die_cast_vehicle".
@@ -59,11 +63,11 @@ Si NO reconocés personaje/franquicia y es decorativo → "collectible_decor".
 PASO 2 — EXTRAER ATRIBUTOS
 ═══════════════════════════════════════════
 
-Completá solo el bloque del item_type elegido. Los otros 4 bloques de tipo: null entero.
+Completá solo el bloque del item_type elegido. Todos los demás bloques de tipo: null entero.
 El bloque "common" se completa siempre, excepto si item_type es "unknown".
 
 REGLA CRÍTICA — NO INVENTAR NOMBRES PROPIOS:
-Los campos character, manufacturer, franchise, product_line, alphanumeric_model (en figuras), publisher, title, writer, artist (en cómics), card_name, set_name (en cartas), vehicle_brand, vehicle_model (en autitos), theme (en decor) son NOMBRES PROPIOS y NO se inventan.
+Los campos character, manufacturer, franchise, product_line, alphanumeric_model (en figuras), publisher, title, writer, artist (en cómics), card_name, set_name (en cartas), vehicle_brand, vehicle_model (en autitos), theme (en decor), brand, character (en ${SIMPLE_PROMPT.nombres}) son NOMBRES PROPIOS y NO se inventan.
 
 Solo completalos si:
 - Ves el nombre escrito explícitamente en la foto (en caja, base, sticker, logo), O
@@ -168,6 +172,7 @@ FÓRMULA DE TÍTULO (title_suggestion, max 60 caracteres):
 - trading_cards (entertainment): "[Brand] [Franchise] [Card Name] [Año]"
 - die_cast_vehicle: "[Fabricante] [Marca auto] [Modelo] [Año] Escala [Escala]". Si bootleg: "Auto coleccionable [Modelo] Escala [Escala]" SIN mencionar marca falsa.
 - collectible_decor: "[Subtipo] [Tema] [Material] [Altura]cm"
+${SIMPLE_PROMPT.titulos}
 
 Si no tenés data, omití. Si supera 60 chars, recortá.
 
@@ -178,7 +183,7 @@ FORMATO DE RESPUESTA
 JSON estricto, sin markdown, sin texto antes ni después:
 
 {
-  "item_type": "action_figure" | "comic" | "trading_cards" | "die_cast_vehicle" | "collectible_decor" | "unknown",
+  "item_type": "action_figure" | "comic" | "trading_cards" | "die_cast_vehicle" | "collectible_decor" | ${SIMPLE_PROMPT.itemTypes} | "unknown",
   "type_confidence": <0-100>,
   "photo_quality_issue": <string o null>,
   "common": {
@@ -254,12 +259,13 @@ JSON estricto, sin markdown, sin texto antes ni después:
     "subtype": <string o null>,
     "theme": <string o null>,
     "material": "Arcilla" | "Barbotina" | "Bronce" | "Madera" | "Mármol" | "Vidrio" | "Yeso" | "Metal" | "Resina" | "Cerámica" | "Porcelana" | null
-  }
+  },
+${SIMPLE_PROMPT.schema}
 }
 
 CHECKLIST FINAL:
-1. ¿Elegí UN solo item_type de los 6?
-2. ¿Si vi un personaje/franquicia, lo clasifiqué como action_figure (no decor)?
+1. ¿Elegí UN solo item_type de la lista?
+2. ¿Si vi un personaje/franquicia, lo clasifiqué como action_figure (no decor), salvo que aplique una excepción?
 3. ¿Distinguí correctamente el card_subtype (tcg_single / tcg_sealed / football / entertainment)? Si vi una carta de TCG no-soportado (Dragon Ball Super CG, Lorcana), la mandé a collectible_decor.
 4. ¿Mi type_confidence es honesta?
 5. ¿Los nombres propios son verificables o están en null?
