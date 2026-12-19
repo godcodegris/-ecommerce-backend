@@ -67,7 +67,7 @@ Completá solo el bloque del item_type elegido. Todos los demás bloques de tipo
 El bloque "common" se completa siempre, excepto si item_type es "unknown".
 
 REGLA CRÍTICA — NO INVENTAR NOMBRES PROPIOS:
-Los campos character, manufacturer, franchise, product_line, alphanumeric_model (en figuras), publisher, title, writer, artist (en cómics), card_name, set_name (en cartas), vehicle_brand, vehicle_model (en autitos), theme (en decor), brand, character (en ${SIMPLE_PROMPT.nombres}) son NOMBRES PROPIOS y NO se inventan.
+Los campos character, manufacturer, franchise, product_line, alphanumeric_model (en figuras), publisher, title, writer, artist (en cómics), card_name, set_name (en cartas), vehicle_brand, vehicle_model (en autitos), theme (en decor), character (en ${SIMPLE_PROMPT.nombres}) son NOMBRES PROPIOS y NO se inventan.
 
 Solo completalos si:
 - Ves el nombre escrito explícitamente en la foto (en caja, base, sticker, logo), O
@@ -162,6 +162,8 @@ REGLAS ESPECÍFICAS DE COLLECTIBLE DECOR:
 - subtype: "estatua", "busto", "figurín", "diorama", "placa", "jarrón", etc.
 - theme: tema general SIN inventar franquicia (ej: "elefante", "abstracto", "religioso"). Si reconocés franquicia → reclasificá como action_figure.
 - material: enum CERRADO. UNO de: "Arcilla", "Barbotina", "Bronce", "Madera", "Mármol", "Vidrio", "Yeso", "Metal", "Resina", "Cerámica", "Porcelana". Si no estás seguro o es plástico/PVC/otro → null (lo marca para revisión manual).
+
+${SIMPLE_PROMPT.reglas}
 
 FÓRMULA DE TÍTULO (title_suggestion, max 60 caracteres):
 - action_figure: "[Tipo] [Personaje] [Línea] [Fabricante] [#Modelo] [Escala] [Altura]cm"
@@ -280,7 +282,7 @@ Devolvé SOLO el JSON.`;
  * devuelve el JSON parseado de Vision.
  * Usada por el endpoint /analyze Y por el orquestador /api/publish/create.
  */
-export const analyzeImageWithVision = async (imageBuffer, mimeType) => {
+export const analyzeImageWithVision = async (imageBuffer, mimeType, invalidAttempt = null) => {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) {
     throw new Error("ANTHROPIC_API_KEY no configurada");
@@ -323,6 +325,16 @@ export const analyzeImageWithVision = async (imageBuffer, mimeType) => {
             },
           ],
         },
+        // Solo en el reintento: le mostramos su respuesta y el error de formato
+        ...(invalidAttempt
+          ? [
+              { role: "assistant", content: invalidAttempt.text },
+              {
+                role: "user",
+                content: `Tu respuesta no es JSON válido (${invalidAttempt.error}). Devolvé los mismos datos como JSON válido, sin cambiar la clasificación. Escapá las comillas dobles que estén dentro de los textos. Devolvé SOLO el JSON.`,
+              },
+            ]
+          : []),
       ],
     }),
   });
@@ -344,6 +356,13 @@ try {
   console.log("[Vision output]", JSON.stringify(parsed));
   return parsed;
 } catch (parseErr) {
+  // Si la respuesta llegó completa pero mal formada, pedimos UNA corrección.
+  if (!invalidAttempt && cleanText && data.stop_reason === "end_turn") {
+    const pos = Number(parseErr.message.match(/position (\d+)/)?.[1]);
+    const zona = Number.isNaN(pos) ? "" : ` cerca de: ${JSON.stringify(cleanText.slice(Math.max(0, pos - 40), pos + 40))}`;
+    console.warn(`[Vision] JSON inválido (${parseErr.message})${zona}. Pidiendo corrección...`);
+    return analyzeImageWithVision(imageBuffer, mimeType, { text: cleanText, error: parseErr.message });
+  }
   throw new Error(`Claude devolvió formato inválido: [stop=${data.stop_reason} bloques=${(data.content || []).map(b => b.type).join(',')}] ${responseText.substring(0, 200)}`);
 }
 };

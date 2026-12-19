@@ -118,12 +118,27 @@ export const publishSimpleItemAsFreeListing = async (productData, images, vision
 
   // 3. Publicar
   const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
-  const response = await fetch(`${ML_BASE}/items`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify(item),
-  });
-  const data = await response.json();
+  const postItem = async () => {
+    const resp = await fetch(`${ML_BASE}/items`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(item),
+    });
+    return { response: resp, data: await resp.json() };
+  };
+  let { response, data } = await postItem();
+
+  // Mismo criterio que figuras: si ML exige GTIN por la marca (7810), reintenta
+  // con "Genérica" y deja avisado que hay que corregir la marca en la revisión.
+  let brandToFix = null;
+  const brandAttr = item.attributes.find((a) => a.id === "BRAND");
+  const has7810 = Array.isArray(data?.cause) && data.cause.some((c) => c.cause_id === 7810);
+  if (has7810 && brandAttr.value_name !== "Genérica") {
+    brandToFix = brandAttr.value_name;
+    console.warn(`${tag} ⚠️ ML exige GTIN por la marca "${brandToFix}". Reintentando con "Genérica"...`);
+    brandAttr.value_name = "Genérica";
+    ({ response, data } = await postItem());
+  }
   if (!response.ok || data.error) {
     console.error(`${tag} ❌ ML rechazó:`, JSON.stringify(data, null, 2));
     throw new Error(
@@ -147,6 +162,7 @@ export const publishSimpleItemAsFreeListing = async (productData, images, vision
   return {
     ...data,
     publication_type: "free_listing",
+    brand_to_fix: brandToFix,
     category_id: item.category_id,
     item_type: visionResult.item_type,
   };

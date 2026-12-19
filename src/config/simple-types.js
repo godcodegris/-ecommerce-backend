@@ -21,6 +21,12 @@ export const SIMPLE_TYPES = {
     prioridad:
       "Si el producto es un llavero (argolla, cadena o mosquetón para llaves, o lo dice el empaque) → \"keychain\", AUNQUE tenga un personaje o forma de vehículo. Esta excepción gana a todas las demás. Si no ves ninguna de esas señales, NO es keychain.",
     titulo: "Llavero [Personaje o diseño] [Marca] [Material]",
+    reglas: `REGLAS ESPECÍFICAS DE LLAVEROS (keychain):
+- brand: SIEMPRE que puedas, completalo. La marca que se ve en el producto o el empaque (ej: John Deere, Tomy, Funko). Si no hay ninguna visible, inferila por la licencia o franquicia de lo que representa (ej: Porky → "Looney Tunes", Batman → "DC Comics"). null SOLO si es un diseño genérico sin marca ni licencia reconocible.
+- character: personaje, si lo hay. Si no → null.
+- design: qué representa, en 5 palabras como máximo, con la licencia si se ve (ej: "Tractor John Deere").
+- color: color principal.
+- units_per_pack: 1 default, N si es un pack.`,
 
     // Estimación para un llavero chico embalado
     paquete: { height: "5 cm", width: "10 cm", length: "15 cm", weight: "100 g" },
@@ -36,6 +42,7 @@ export const SIMPLE_PROMPT = {
   clasificacion: entries.map(([t, f]) => `- "${t}": ${f.reconocer}`).join("\n\n"),
   prioridad: entries.map(([, f]) => `- ${f.prioridad}`).join("\n"),
   titulos: entries.map(([t, f]) => `- ${t}: "${f.titulo}"`).join("\n"),
+  reglas: entries.map(([, f]) => f.reglas).join("\n\n"),
   itemTypes: SIMPLE_TYPE_NAMES.map((t) => `"${t}"`).join(" | "),
   nombres: SIMPLE_TYPE_NAMES.join(", "),
   schema: SIMPLE_TYPE_NAMES.map(
