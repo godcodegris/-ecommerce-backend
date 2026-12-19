@@ -1,5 +1,6 @@
 import express from "express";
 import multer from "multer";
+import { SIMPLE_PROMPT } from "../config/simple-types.js";
 
 
 const router = express.Router();
@@ -43,12 +44,15 @@ Elegí EXACTAMENTE UNO:
 
 - "collectible_decor": items coleccionables que NO encajan en los 4 anteriores Y que NO representan un personaje/franquicia identificable. Estatuas de animales genéricos, abstractos, motivos religiosos o étnicos, bustos genéricos, jarrones decorativos. NO es el bucket por defecto.
 
+${SIMPLE_PROMPT.clasificacion}
+
 - "unknown": SOLO si la foto es inutilizable (borrosa, oscura, sobreexpuesta, captura sin producto). Si dudás entre dos tipos pero ves el producto, elegí el más probable.
 
 REGLA DE PRIORIDAD ÚNICA:
 Si reconocés un PERSONAJE o FRANQUICIA identificable → "action_figure", sin importar el material (bronce, mármol, resina, metal son todos action_figure si hay personaje). La franquicia gana al material y al formato.
 
 Excepciones a esa regla:
+${SIMPLE_PROMPT.prioridad}
 - Si es un libro/revista grapado o TPB con páginas → "comic" (aunque el personaje esté en la portada).
 - Si es UNA carta rectangular de Magic/Pokémon/Yu-Gi-Oh → "trading_cards".
 - Si es un vehículo a escala (con o sin mini-figura del piloto) → "die_cast_vehicle".
@@ -59,11 +63,11 @@ Si NO reconocés personaje/franquicia y es decorativo → "collectible_decor".
 PASO 2 — EXTRAER ATRIBUTOS
 ═══════════════════════════════════════════
 
-Completá solo el bloque del item_type elegido. Los otros 4 bloques de tipo: null entero.
+Completá solo el bloque del item_type elegido. Todos los demás bloques de tipo: null entero.
 El bloque "common" se completa siempre, excepto si item_type es "unknown".
 
 REGLA CRÍTICA — NO INVENTAR NOMBRES PROPIOS:
-Los campos character, manufacturer, franchise, product_line, alphanumeric_model (en figuras), publisher, title, writer, artist (en cómics), card_name, set_name (en cartas), vehicle_brand, vehicle_model (en autitos), theme (en decor) son NOMBRES PROPIOS y NO se inventan.
+Los campos character, manufacturer, franchise, product_line, alphanumeric_model (en figuras), publisher, title, writer, artist (en cómics), card_name, set_name (en cartas), vehicle_brand, vehicle_model (en autitos), theme (en decor), character (en ${SIMPLE_PROMPT.nombres}) son NOMBRES PROPIOS y NO se inventan.
 
 Solo completalos si:
 - Ves el nombre escrito explícitamente en la foto (en caja, base, sticker, logo), O
@@ -159,6 +163,8 @@ REGLAS ESPECÍFICAS DE COLLECTIBLE DECOR:
 - theme: tema general SIN inventar franquicia (ej: "elefante", "abstracto", "religioso"). Si reconocés franquicia → reclasificá como action_figure.
 - material: enum CERRADO. UNO de: "Arcilla", "Barbotina", "Bronce", "Madera", "Mármol", "Vidrio", "Yeso", "Metal", "Resina", "Cerámica", "Porcelana". Si no estás seguro o es plástico/PVC/otro → null (lo marca para revisión manual).
 
+${SIMPLE_PROMPT.reglas}
+
 FÓRMULA DE TÍTULO (title_suggestion, max 60 caracteres):
 - action_figure: "[Tipo] [Personaje] [Línea] [Fabricante] [#Modelo] [Escala] [Altura]cm"
 - comic: "[Título] #[Número] [Editorial] [Año] [Idioma]"
@@ -168,6 +174,7 @@ FÓRMULA DE TÍTULO (title_suggestion, max 60 caracteres):
 - trading_cards (entertainment): "[Brand] [Franchise] [Card Name] [Año]"
 - die_cast_vehicle: "[Fabricante] [Marca auto] [Modelo] [Año] Escala [Escala]". Si bootleg: "Auto coleccionable [Modelo] Escala [Escala]" SIN mencionar marca falsa.
 - collectible_decor: "[Subtipo] [Tema] [Material] [Altura]cm"
+${SIMPLE_PROMPT.titulos}
 
 Si no tenés data, omití. Si supera 60 chars, recortá.
 
@@ -178,7 +185,7 @@ FORMATO DE RESPUESTA
 JSON estricto, sin markdown, sin texto antes ni después:
 
 {
-  "item_type": "action_figure" | "comic" | "trading_cards" | "die_cast_vehicle" | "collectible_decor" | "unknown",
+  "item_type": "action_figure" | "comic" | "trading_cards" | "die_cast_vehicle" | "collectible_decor" | ${SIMPLE_PROMPT.itemTypes} | "unknown",
   "type_confidence": <0-100>,
   "photo_quality_issue": <string o null>,
   "common": {
@@ -254,12 +261,13 @@ JSON estricto, sin markdown, sin texto antes ni después:
     "subtype": <string o null>,
     "theme": <string o null>,
     "material": "Arcilla" | "Barbotina" | "Bronce" | "Madera" | "Mármol" | "Vidrio" | "Yeso" | "Metal" | "Resina" | "Cerámica" | "Porcelana" | null
-  }
+  },
+${SIMPLE_PROMPT.schema}
 }
 
 CHECKLIST FINAL:
-1. ¿Elegí UN solo item_type de los 6?
-2. ¿Si vi un personaje/franquicia, lo clasifiqué como action_figure (no decor)?
+1. ¿Elegí UN solo item_type de la lista?
+2. ¿Si vi un personaje/franquicia, lo clasifiqué como action_figure (no decor), salvo que aplique una excepción?
 3. ¿Distinguí correctamente el card_subtype (tcg_single / tcg_sealed / football / entertainment)? Si vi una carta de TCG no-soportado (Dragon Ball Super CG, Lorcana), la mandé a collectible_decor.
 4. ¿Mi type_confidence es honesta?
 5. ¿Los nombres propios son verificables o están en null?
@@ -274,7 +282,7 @@ Devolvé SOLO el JSON.`;
  * devuelve el JSON parseado de Vision.
  * Usada por el endpoint /analyze Y por el orquestador /api/publish/create.
  */
-export const analyzeImageWithVision = async (imageBuffer, mimeType) => {
+export const analyzeImageWithVision = async (imageBuffer, mimeType, invalidAttempt = null) => {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) {
     throw new Error("ANTHROPIC_API_KEY no configurada");
@@ -317,6 +325,16 @@ export const analyzeImageWithVision = async (imageBuffer, mimeType) => {
             },
           ],
         },
+        // Solo en el reintento: le mostramos su respuesta y el error de formato
+        ...(invalidAttempt
+          ? [
+              { role: "assistant", content: invalidAttempt.text },
+              {
+                role: "user",
+                content: `Tu respuesta no es JSON válido (${invalidAttempt.error}). Devolvé los mismos datos como JSON válido, sin cambiar la clasificación. Escapá las comillas dobles que estén dentro de los textos. Devolvé SOLO el JSON.`,
+              },
+            ]
+          : []),
       ],
     }),
   });
@@ -338,6 +356,13 @@ try {
   console.log("[Vision output]", JSON.stringify(parsed));
   return parsed;
 } catch (parseErr) {
+  // Si la respuesta llegó completa pero mal formada, pedimos UNA corrección.
+  if (!invalidAttempt && cleanText && data.stop_reason === "end_turn") {
+    const pos = Number(parseErr.message.match(/position (\d+)/)?.[1]);
+    const zona = Number.isNaN(pos) ? "" : ` cerca de: ${JSON.stringify(cleanText.slice(Math.max(0, pos - 40), pos + 40))}`;
+    console.warn(`[Vision] JSON inválido (${parseErr.message})${zona}. Pidiendo corrección...`);
+    return analyzeImageWithVision(imageBuffer, mimeType, { text: cleanText, error: parseErr.message });
+  }
   throw new Error(`Claude devolvió formato inválido: [stop=${data.stop_reason} bloques=${(data.content || []).map(b => b.type).join(',')}] ${responseText.substring(0, 200)}`);
 }
 };
