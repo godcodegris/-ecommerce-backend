@@ -5,9 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Panel de publicación batch</title>
 
-<!-- exifr lite: ~10KB, solo lectura de timestamps EXIF -->
-<script src="https://cdn.jsdelivr.net/npm/exifr@7.1.3/dist/lite.umd.js"></script>
-
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -125,6 +122,10 @@
     outline: 3px dashed #2b6cb0;
     outline-offset: -3px;
   }
+
+  .card.suspect { border: 2px solid #dd6b20; background: #fffaf0; }
+  .suspect-note { font-size: 12px; color: #c05621; text-align: center; margin: 4px 0; }
+  .suspect-note button { margin-left: 4px; font-size: 12px; cursor: pointer; }
 
   .photo-count {
     font-size: 11px;
@@ -370,7 +371,7 @@ const PHOTOS_PER_PRODUCT = 3;
 const MAX_PRODUCTS = 50;
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
-// pendingProducts = [{ id, photos: [{file, previewUrl, timestamp, hasExif}], price }]
+// pendingProducts = [{ id, photos: [{file, previewUrl, takenAt}], price, checked }]
 let pendingProducts = [];
 let nextProductId = 1;
 let lightboxContext = null;
@@ -404,16 +405,82 @@ dropZone.addEventListener("drop", e => {
   addFiles(e.dataTransfer.files);
 });
 
-async function addFiles(fileList) {
+// ───────────────────────────────────────────────────────────────
+// ORDEN Y AGRUPADO POR NOMBRE DE ARCHIVO
+// El celular pone fecha y hora en el nombre: IMG_20261218_143401.jpg
+// ───────────────────────────────────────────────────────────────
+const SUSPECT_MARGIN_MS = 3000;
+
+// Devuelve la hora de captura en ms, o null si el nombre no la trae.
+function takenAtFromName(name) {
+  const m = name.match(/(?:^|\D)(20\d{2})(\d{2})(\d{2})[_-]?(\d{2})(\d{2})(\d{2})(\d{3})?(?!\d)/);
+  if (!m) return null;
+  const [, y, mo, d, h, mi, s, ms] = m.map(Number);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || s > 59) return null;
+  return new Date(y, mo - 1, d, h, mi, s, ms || 0).getTime();
+}
+
+function compareNames(a, b) {
+  const base = p => p.file.name.replace(/\.[^.]+$/, "");
+  return base(a).localeCompare(base(b), "es", { numeric: true });
+}
+
+// Si todas traen hora, ordena por hora; si no, todas por nombre.
+function sortPhotos(photos) {
+  const allTimed = photos.every(p => p.takenAt !== null);
+  return photos.sort((a, b) => (allTimed && a.takenAt - b.takenAt) || compareNames(a, b));
+}
+
+// Un grupo es sospechoso si alguna foto se sacó claramente más cerca
+// de una foto de OTRO producto que de las de su propio grupo.
+function findSuspects(groups) {
+  const gap = (p, others) => Math.min(Infinity, ...others
+    .filter(o => o !== p && o.takenAt !== null)
+    .map(o => Math.abs(o.takenAt - p.takenAt)));
+  return groups.map((group, i) => {
+    const outside = groups.flatMap((g, j) => (j === i ? [] : g));
+    return group.some(p => p.takenAt !== null
+      && gap(p, group) > gap(p, outside) + SUSPECT_MARGIN_MS);
+  });
+}
+
+function chunkPhotos(photos) {
+  const groups = [];
+  for (let i = 0; i < photos.length; i += PHOTOS_PER_PRODUCT) {
+    groups.push(photos.slice(i, i + PHOTOS_PER_PRODUCT));
+  }
+  return groups;
+}
+
+function makePhoto(file) {
+  return { file, previewUrl: URL.createObjectURL(file), takenAt: takenAtFromName(file.name) };
+}
+
+function photoInfoHtml(photo, isCover) {
+  const when = photo.takenAt !== null
+    ? `<strong>Sacada:</strong> ${new Date(photo.takenAt).toLocaleString("es-AR", { hour12: false })}`
+    : "<strong>Sin hora en el nombre</strong>";
+  return `
+    ${when} ·
+    <strong>${escapeHtml(photo.file.name)}</strong> (${Math.round(photo.file.size / 1024)} KB)
+    ${isCover ? ' · <span style="color:#2b6cb0;font-weight:600">PORTADA</span>' : ''}
+  `;
+}
+
+function addFiles(fileList) {
   const incoming = Array.from(fileList).filter(f => f.type.startsWith("image/"));
   if (incoming.length === 0) return;
 
   if (incoming.length % PHOTOS_PER_PRODUCT !== 0) {
-    const faltan = PHOTOS_PER_PRODUCT - (incoming.length % PHOTOS_PER_PRODUCT);
+    const sobran = incoming.length % PHOTOS_PER_PRODUCT;
+    const groups = chunkPhotos(sortPhotos(incoming.map(file => ({ file, takenAt: takenAtFromName(file.name) }))));
+    const primero = groups[findSuspects(groups).indexOf(true)];
     alert(
       `La cantidad de fotos debe ser múltiplo de ${PHOTOS_PER_PRODUCT}.\n\n` +
-      `Recibidas: ${incoming.length}\n` +
-      `Faltan ${faltan} para completar el último producto.\n\n` +
+      `Recibidas: ${incoming.length}. Sobran ${sobran} o faltan ${PHOTOS_PER_PRODUCT - sobran}.\n\n` +
+      (primero
+        ? `El problema parece empezar cerca de:\n${primero.map(p => p.file.name).join("\n")}\n\n`
+        : "") +
       `Si rembg falló en alguna foto, revisá el reporte.txt en la carpeta limpia.`
     );
     return;
@@ -432,52 +499,40 @@ async function addFiles(fileList) {
     return;
   }
 
-  const photosWithMeta = await Promise.all(incoming.map(async (file) => {
-    let timestamp = null;
-    let hasExif = true;
-    try {
-      const exif = await exifr.parse(file, ["DateTimeOriginal", "CreateDate", "DateTime"]);
-      timestamp = exif?.DateTimeOriginal || exif?.CreateDate || exif?.DateTime || null;
-    } catch (e) {}
-    if (!timestamp) {
-      hasExif = false;
-      timestamp = new Date(file.lastModified);
-    }
-    return { file, previewUrl: URL.createObjectURL(file), timestamp, hasExif };
-  }));
+  const photos = incoming.map(makePhoto);
 
-  const sinExif = photosWithMeta.filter(p => !p.hasExif).length;
-  if (sinExif > 0) {
+  const sinHora = photos.filter(p => p.takenAt === null).length;
+  if (sinHora > 0) {
     const seguir = confirm(
-      `${sinExif} foto(s) no tienen EXIF (¿WhatsApp como imagen, o screenshot?).\n` +
-      `Se ordenarán por fecha de modificación del archivo, que puede no ser cronológica.\n\n` +
+      `${sinHora} foto(s) no tienen fecha y hora en el nombre (¿pasaron por WhatsApp?).\n` +
+      `Se van a ordenar por nombre, y los grupos pueden salir mezclados.\n\n` +
       `¿Continuar igualmente?`
     );
     if (!seguir) {
-      photosWithMeta.forEach(p => URL.revokeObjectURL(p.previewUrl));
+      photos.forEach(p => URL.revokeObjectURL(p.previewUrl));
       return;
     }
   }
 
-  photosWithMeta.sort((a, b) => a.timestamp - b.timestamp);
-
-  for (let i = 0; i < photosWithMeta.length; i += PHOTOS_PER_PRODUCT) {
-    pendingProducts.push({
-      id: nextProductId++,
-      photos: photosWithMeta.slice(i, i + PHOTOS_PER_PRODUCT),
-      price: "",
-    });
+  for (const group of chunkPhotos(sortPhotos(photos))) {
+    pendingProducts.push({ id: nextProductId++, photos: group, price: "", checked: false });
   }
 
   renderCards();
 }
 
+function updateSuspects() {
+  const flags = findSuspects(pendingProducts.map(p => p.photos));
+  pendingProducts.forEach((p, i) => { p.suspect = flags[i] && !p.checked; });
+}
+
 function renderCards() {
   cardsContainer.innerHTML = "";
+  updateSuspects();
 
   for (const product of pendingProducts) {
     const card = document.createElement("div");
-    card.className = "card product-card";
+    card.className = "card product-card" + (product.suspect ? " suspect" : "");
     card.dataset.id = product.id;
 
     const photosHtml = product.photos.map((p, idx) => `
@@ -494,6 +549,7 @@ function renderCards() {
       <button class="remove" data-id="${product.id}" title="Quitar producto">×</button>
       <div class="thumbs-row">${photosHtml}</div>
       <div class="photo-count">${product.photos.length} foto${product.photos.length !== 1 ? "s" : ""}</div>
+      ${product.suspect ? `<div class="suspect-note">⚠️ Puede tener fotos de otro producto <button class="check-ok" data-id="${product.id}">Está bien</button></div>` : ""}
       <input class="price" type="number" min="1" step="1" placeholder="Precio ARS"
              data-id="${product.id}" value="${product.price}">
     `;
@@ -510,6 +566,14 @@ function attachCardListeners() {
     btn.addEventListener("click", e => {
       e.stopPropagation();
       removeProduct(parseInt(btn.dataset.id));
+    });
+  });
+
+  cardsContainer.querySelectorAll(".check-ok").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const product = pendingProducts.find(x => x.id === parseInt(btn.dataset.id));
+      if (product) product.checked = true;
+      renderCards();
     });
   });
 
@@ -544,7 +608,9 @@ function updateSubmitState() {
     parseFloat(p.price) > 0 && p.photos.length === PHOTOS_PER_PRODUCT
   );
   const totalPhotos = pendingProducts.reduce((sum, p) => sum + p.photos.length, 0);
-  infoEl.textContent = `${count} producto${count !== 1 ? "s" : ""} (${totalPhotos} fotos)`;
+  const suspects = pendingProducts.filter(p => p.suspect).length;
+  infoEl.textContent = `${count} producto${count !== 1 ? "s" : ""} (${totalPhotos} fotos)`
+    + (suspects ? ` · ⚠️ ${suspects} para revisar` : "");
   submitBtn.disabled = !allValid;
   submitBtn.textContent = count > 0 ? `Procesar lote (${count})` : "Procesar lote";
 }
@@ -621,20 +687,7 @@ function openLightbox(productId, photoIdx) {
   lightboxContext = { productId, photoIdx };
   lightboxImg.src = photo.previewUrl;
 
-  const date = photo.timestamp instanceof Date
-    ? photo.timestamp.toLocaleString("es-AR")
-    : new Date(photo.timestamp).toLocaleString("es-AR");
-  const exifLabel = photo.hasExif
-    ? `<strong>EXIF:</strong> ${date}`
-    : `<strong>Sin EXIF:</strong> ${date} (fecha de archivo)`;
-  const isCover = photoIdx === 0;
-  const sizeKb = Math.round(photo.file.size / 1024);
-
-  lightboxInfo.innerHTML = `
-    ${exifLabel} · 
-    <strong>${photo.file.name}</strong> (${sizeKb} KB)
-    ${isCover ? ' · <span style="color:#2b6cb0;font-weight:600">PORTADA</span>' : ''}
-  `;
+  lightboxInfo.innerHTML = photoInfoHtml(photo, photoIdx === 0);
 
   lightboxEl.classList.add("active");
 }
@@ -661,7 +714,7 @@ lightboxReplace.addEventListener("click", () => {
   replaceInput.click();
 });
 
-replaceInput.addEventListener("change", async e => {
+replaceInput.addEventListener("change", e => {
   const file = e.target.files[0];
   replaceInput.value = "";
 
@@ -678,42 +731,14 @@ replaceInput.addEventListener("change", async e => {
   const product = pendingProducts.find(p => p.id === lightboxContext.productId);
   if (!product) return;
 
-  let timestamp = null;
-  let hasExif = true;
-  try {
-    const exif = await exifr.parse(file, ["DateTimeOriginal", "CreateDate", "DateTime"]);
-    timestamp = exif?.DateTimeOriginal || exif?.CreateDate || exif?.DateTime || null;
-  } catch (e) {}
-  if (!timestamp) {
-    hasExif = false;
-    timestamp = new Date(file.lastModified);
-  }
-
   const oldPhoto = product.photos[lightboxContext.photoIdx];
   if (oldPhoto) URL.revokeObjectURL(oldPhoto.previewUrl);
 
-  product.photos[lightboxContext.photoIdx] = {
-    file,
-    previewUrl: URL.createObjectURL(file),
-    timestamp,
-    hasExif,
-  };
+  product.photos[lightboxContext.photoIdx] = makePhoto(file);
 
   const newPhoto = product.photos[lightboxContext.photoIdx];
   lightboxImg.src = newPhoto.previewUrl;
-  const date = newPhoto.timestamp instanceof Date
-    ? newPhoto.timestamp.toLocaleString("es-AR")
-    : new Date(newPhoto.timestamp).toLocaleString("es-AR");
-  const exifLabel = newPhoto.hasExif
-    ? `<strong>EXIF:</strong> ${date}`
-    : `<strong>Sin EXIF:</strong> ${date} (fecha de archivo)`;
-  const isCover = lightboxContext.photoIdx === 0;
-  const sizeKb = Math.round(newPhoto.file.size / 1024);
-  lightboxInfo.innerHTML = `
-    ${exifLabel} · 
-    <strong>${newPhoto.file.name}</strong> (${sizeKb} KB)
-    ${isCover ? ' · <span style="color:#2b6cb0;font-weight:600">PORTADA</span>' : ''}
-  `;
+  lightboxInfo.innerHTML = photoInfoHtml(newPhoto, lightboxContext.photoIdx === 0);
 
   renderCards();
 });
@@ -723,6 +748,9 @@ replaceInput.addEventListener("change", async e => {
 // ───────────────────────────────────────────────────────────────
 submitBtn.addEventListener("click", async () => {
   if (pendingProducts.length === 0) return;
+
+  const suspects = pendingProducts.filter(p => p.suspect).length;
+  if (suspects > 0 && !confirm(`Hay ${suspects} producto(s) marcados en naranja que pueden tener fotos mezcladas.\n\n¿Publicar igual?`)) return;
 
   submitBtn.disabled = true;
   submitBtn.textContent = "Enviando...";
